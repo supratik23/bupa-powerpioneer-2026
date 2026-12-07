@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="$ROOT_DIR/PowerPioneer-Backend-Core"
 FRONTEND_DIR="$ROOT_DIR/PowerPioneer-Frontend"
-AGENT_DIR="$ROOT_DIR/PowerPioneer-AI/langgraph-agent"
+# AI_DIR holds config.py, requirements.txt and .env; AGENT_DIR holds app/ and the agent's .venv
+AI_DIR="$ROOT_DIR/PowerPioneer-AI"
+AGENT_DIR="$AI_DIR/langgraph-agent"
 BACKEND_PORT=8000
 AGENT_PORT=8001
 FRONTEND_PORT=5173
@@ -50,17 +52,20 @@ if [[ ! -f "$BACKEND_DIR/.env" ]]; then
     if [[ -f "$BACKEND_DIR/.env.example" ]]; then
         cp "$BACKEND_DIR/.env.example" "$BACKEND_DIR/.env"
         echo "[ACTION NEEDED] Created PowerPioneer-Backend-Core/.env from .env.example."
-        echo "               Set SUPABASE_DB_PASSWORD, then run this script again."
+        echo "               Set the SUPABASE_DB_* values, then run this script again."
     else
         echo "[ERROR] Backend .env.example not found." >&2
     fi
     exit 1
 fi
-if ! grep -Eq '^SUPABASE_DB_PASSWORD=.+$' "$BACKEND_DIR/.env"; then
-    echo "[ACTION NEEDED] SUPABASE_DB_PASSWORD is empty in PowerPioneer-Backend-Core/.env."
-    echo "               Set it to the Supabase database password, then run this script again."
-    exit 1
-fi
+# settings.py has no defaults for these, so all four are required
+for key in SUPABASE_DB_PASSWORD SUPABASE_DB_HOST SUPABASE_DB_USER SUPABASE_DB_NAME; do
+    if ! grep -Eq "^${key}=.+$" "$BACKEND_DIR/.env"; then
+        echo "[ACTION NEEDED] $key is empty in PowerPioneer-Backend-Core/.env."
+        echo "               Set it (see .env.example), then run this script again."
+        exit 1
+    fi
+done
 
 if [[ ! -x "$BACKEND_DIR/.venv/bin/python" ]]; then
     echo "Creating backend virtual environment..."
@@ -89,8 +94,8 @@ fi
 START_AGENT=0
 echo
 echo "=== AI agent setup ==="
-if [[ ! -f "$AGENT_DIR/.env" ]]; then
-    echo "Skipping AI agent: PowerPioneer-AI/langgraph-agent/.env not found."
+if [[ ! -f "$AI_DIR/.env" ]]; then
+    echo "Skipping AI agent: PowerPioneer-AI/.env not found."
 else
     if [[ ! -x "$AGENT_DIR/.venv/bin/python" ]]; then
         echo "Creating AI agent virtual environment..."
@@ -101,7 +106,7 @@ else
     if [[ -x "$AGENT_DIR/.venv/bin/python" ]]; then
         echo "Installing AI agent packages..."
         if "$AGENT_DIR/.venv/bin/python" -m pip install -q --upgrade pip \
-            && "$AGENT_DIR/.venv/bin/python" -m pip install -q -r "$AGENT_DIR/requirements.txt"; then
+            && "$AGENT_DIR/.venv/bin/python" -m pip install -q -r "$AI_DIR/requirements.txt"; then
             START_AGENT=1
         else
             echo "[WARN] AI agent package installation failed; skipping agent."
@@ -124,6 +129,8 @@ FRONTEND_PID=$!
 if [[ "$START_AGENT" -eq 1 ]]; then
     (
         cd "$AGENT_DIR"
+        # config.py lives one level up (same PYTHONPATH idea as PowerPioneer-AI/startup_script.sh on Azure)
+        export PYTHONPATH="$AI_DIR${PYTHONPATH:+:$PYTHONPATH}"
         exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port "$AGENT_PORT"
     ) &
     AGENT_PID=$!

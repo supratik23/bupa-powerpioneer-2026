@@ -83,7 +83,7 @@ npm --version
 
 ## Optional AI service
 
-The frontend and backend can run without the AI service. The launchers skip it unless `PowerPioneer-AI/langgraph-agent/.env` exists. To enable it, create that file with your Gemini API key and the Supabase connection details supplied by the project owner:
+The frontend and backend can run without the AI service. The launchers skip it unless `PowerPioneer-AI/.env` exists. To enable it, create that file with your Gemini API key and the Supabase connection details supplied by the project owner:
 
 ```dotenv
 GEMINI_API_KEY=your-gemini-api-key

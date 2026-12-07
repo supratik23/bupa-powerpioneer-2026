@@ -11,6 +11,8 @@ setlocal
 set "ROOT=%~dp0"
 set "BACKEND=%ROOT%PowerPioneer-Backend-Core"
 set "FRONTEND=%ROOT%PowerPioneer-Frontend"
+REM AI_ROOT holds config.py, requirements.txt and .env; AGENT holds app\ and the agent's .venv
+set "AI_ROOT=%ROOT%PowerPioneer-AI"
 set "AGENT=%ROOT%PowerPioneer-AI\langgraph-agent"
 set "AGENT_PORT=8001"
 set "BACKEND_PORT=8000"
@@ -25,17 +27,19 @@ echo.
 echo === Backend setup ===
 cd /d "%BACKEND%" || (echo [ERROR] Backend folder not found & pause & exit /b 1)
 
-REM The backend now uses the team Supabase database and needs SUPABASE_DB_PASSWORD in .env
+REM The backend uses the team Supabase database; settings.py has no defaults, so all four values are required in .env
 if not exist ".env" (
     copy /y ".env.example" ".env" >nul
     echo [ACTION NEEDED] Created PowerPioneer-Backend-Core\.env from .env.example.
-    echo                 Open it, set SUPABASE_DB_PASSWORD, then run start-all.bat again.
+    echo                 Open it, set the SUPABASE_DB_* values, then run start-all.bat again.
     pause & exit /b 1
 )
-findstr /r /c:"^SUPABASE_DB_PASSWORD=..*" ".env" >nul || (
-    echo [ACTION NEEDED] SUPABASE_DB_PASSWORD is empty in PowerPioneer-Backend-Core\.env
-    echo                 Set it to the Supabase database password, then run start-all.bat again.
-    pause & exit /b 1
+for %%K in (SUPABASE_DB_PASSWORD SUPABASE_DB_HOST SUPABASE_DB_USER SUPABASE_DB_NAME) do (
+    findstr /r /c:"^%%K=..*" ".env" >nul || (
+        echo [ACTION NEEDED] %%K is empty in PowerPioneer-Backend-Core\.env
+        echo                 Set it ^(see .env.example^), then run start-all.bat again.
+        pause & exit /b 1
+    )
 )
 
 if not exist ".venv\Scripts\python.exe" (
@@ -67,8 +71,8 @@ REM ---- AI agent setup (optional) ----
 set "START_AGENT=0"
 echo.
 echo === AI agent setup ===
-if not exist "%AGENT%\.env" (
-    echo Skipping AI agent: PowerPioneer-AI\langgraph-agent\.env not found ^(needs GEMINI_API_KEY^).
+if not exist "%AI_ROOT%\.env" (
+    echo Skipping AI agent: PowerPioneer-AI\.env not found ^(needs GEMINI_API_KEY^).
     goto :launch
 )
 cd /d "%AGENT%" || goto :launch
@@ -78,7 +82,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 echo Installing AI agent packages - first run, this can take a few minutes...
 ".venv\Scripts\python.exe" -m pip install -q --upgrade pip
-".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || (echo [WARN] Agent pip install failed - skipping agent & goto :launch)
+".venv\Scripts\python.exe" -m pip install -q -r "%AI_ROOT%\requirements.txt" || (echo [WARN] Agent pip install failed - skipping agent & goto :launch)
 set "START_AGENT=1"
 
 REM ---- Launch ----
@@ -96,7 +100,10 @@ echo.
 echo === Starting servers ===
 start "ShiftGuard Backend"  cmd /k "cd /d "%BACKEND%" && .venv\Scripts\python.exe manage.py runserver 127.0.0.1:%BACKEND_PORT%"
 start "ShiftGuard Frontend" cmd /k "cd /d "%FRONTEND%" && npm run dev -- --port %FRONTEND_PORT% --strictPort"
-REM Agent must run from its own folder (MCP servers are resolved relative to it) and on 8001 to avoid Django's 8000
+REM Agent must run from its own folder (MCP servers are resolved relative to it) and on 8001 to avoid Django's 8000.
+REM config.py lives one level up in PowerPioneer-AI, so put that on PYTHONPATH (same as PowerPioneer-AI\startup_script.sh on Azure).
+REM Set here, after the backend window started, so Django never sees it.
+set "PYTHONPATH=%AI_ROOT%"
 if "%START_AGENT%"=="1" start "ShiftGuard AI Agent" cmd /k "cd /d "%AGENT%" && .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port %AGENT_PORT%"
 
 REM Give the servers a few seconds, then open the app
